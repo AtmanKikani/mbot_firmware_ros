@@ -1,5 +1,7 @@
 #TEAM 5 AM fork of the Mbot Firmware
 
+Motor model, saturation and braking behaviour, measured limits: see [MOTOR_MODEL.md](MOTOR_MODEL.md).
+
 
 # MBot Firmware (ROS2 Jazzy)
 - Hardware: Pico 2040 + Pi5
