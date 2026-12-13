@@ -12,6 +12,8 @@ rcl_publisher_t motor_vel_publisher;
 rcl_publisher_t tf_publisher;
 rcl_publisher_t encoders_publisher;
 rcl_publisher_t battery_publisher;
+rcl_publisher_t imu_mag_publisher;
+rcl_publisher_t imu_rv_publisher;
 
 sensor_msgs__msg__Imu imu_msg;
 nav_msgs__msg__Odometry odom_msg;
@@ -20,6 +22,8 @@ mbot_interfaces__msg__MotorVelocity motor_vel_msg;
 tf2_msgs__msg__TFMessage tf_msg;
 mbot_interfaces__msg__Encoders encoders_msg;
 mbot_interfaces__msg__BatteryADC battery_msg;
+sensor_msgs__msg__MagneticField imu_mag_msg;
+sensor_msgs__msg__Imu imu_rv_msg;
 
 rcl_subscription_t cmd_vel_subscriber;
 rcl_subscription_t motor_vel_cmd_subscriber;
@@ -40,6 +44,8 @@ std_srvs__srv__SetBool_Response lidar_power_res;
 #define FRAME_ID_CAPACITY 16
 
 static char imu_frame_id_buf[FRAME_ID_CAPACITY];
+static char imu_mag_frame_id_buf[FRAME_ID_CAPACITY];
+static char imu_rv_frame_id_buf[FRAME_ID_CAPACITY];
 static char odom_frame_id_buf[FRAME_ID_CAPACITY];
 static char odom_child_frame_id_buf[FRAME_ID_CAPACITY];
 static char gyrodom_frame_id_buf[FRAME_ID_CAPACITY];
@@ -48,6 +54,8 @@ static char gyrodom_child_frame_id_buf[FRAME_ID_CAPACITY];
 int mbot_ros_comms_init_messages(rcl_allocator_t* allocator) {
     // Initialize messages with dynamic fields
     sensor_msgs__msg__Imu__init(&imu_msg);
+    sensor_msgs__msg__MagneticField__init(&imu_mag_msg);
+    sensor_msgs__msg__Imu__init(&imu_rv_msg);
 
     nav_msgs__msg__Odometry__init(&odom_msg);
     nav_msgs__msg__Odometry__init(&gyrodom_msg);
@@ -70,6 +78,16 @@ int mbot_ros_comms_init_messages(rcl_allocator_t* allocator) {
     imu_msg.header.frame_id.capacity = FRAME_ID_CAPACITY;
     snprintf(imu_msg.header.frame_id.data, FRAME_ID_CAPACITY, "base_link");
     imu_msg.header.frame_id.size = strlen(imu_msg.header.frame_id.data);
+
+    // Magnetometer and mag-fused orientation (same IMU frame)
+    imu_mag_msg.header.frame_id.data = imu_mag_frame_id_buf;
+    imu_mag_msg.header.frame_id.capacity = FRAME_ID_CAPACITY;
+    snprintf(imu_mag_msg.header.frame_id.data, FRAME_ID_CAPACITY, "base_link");
+    imu_mag_msg.header.frame_id.size = strlen(imu_mag_msg.header.frame_id.data);
+    imu_rv_msg.header.frame_id.data = imu_rv_frame_id_buf;
+    imu_rv_msg.header.frame_id.capacity = FRAME_ID_CAPACITY;
+    snprintf(imu_rv_msg.header.frame_id.data, FRAME_ID_CAPACITY, "base_link");
+    imu_rv_msg.header.frame_id.size = strlen(imu_rv_msg.header.frame_id.data);
 
     // Odometry message initialization
     odom_msg.header.frame_id.data = odom_frame_id_buf;
@@ -153,6 +171,22 @@ int mbot_ros_comms_init_publishers(rcl_node_t *node) {
         ROSIDL_GET_MSG_TYPE_SUPPORT(mbot_interfaces, msg, BatteryADC),
         "battery_adc");
     if (ret != RCL_RET_OK) { printf("[FATAL] Failed to init battery_publisher: %d\n", ret); fflush(stdout); return MBOT_ERROR; }
+
+    ret = rclc_publisher_init_best_effort(
+        &imu_mag_publisher,
+        node,
+        ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, MagneticField),
+        "imu_mag");
+    if (ret != RCL_RET_OK) { printf("[FATAL] Failed to init imu_mag_publisher: %d\n", ret); fflush(stdout); return MBOT_ERROR; }
+
+#if MBOT_PUBLISH_IMU_RV
+    ret = rclc_publisher_init_best_effort(
+        &imu_rv_publisher,
+        node,
+        ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, Imu),
+        "imu_rv");
+    if (ret != RCL_RET_OK) { printf("[FATAL] Failed to init imu_rv_publisher: %d\n", ret); fflush(stdout); return MBOT_ERROR; }
+#endif
     
     return MBOT_OK;
 }

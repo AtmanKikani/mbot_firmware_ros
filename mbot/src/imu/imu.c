@@ -32,7 +32,9 @@ mbot_bhy_config_t mbot_imu_default_config(void){
         .gyro_range = 250,
         .enable_mag = 0,
         .enable_quat = 1,
-        .enable_rpy = 1
+        .enable_rpy = 1,
+        .mag_sample_rate = 25,
+        .enable_quat_mag = 0
     };
     return config;
 }
@@ -143,22 +145,25 @@ int mbot_imu_init(mbot_bhy_data_t * data, mbot_bhy_config_t config){
     }
 
     if(config.enable_mag){
-        bhy_enable_virtual_sensor(VS_TYPE_GEOMAGNETIC_FIELD, 0, config.sample_rate, 0, 0, 0, 0);
+        bhy_enable_virtual_sensor(VS_TYPE_GEOMAGNETIC_FIELD, 0, config.mag_sample_rate, 0, 0, 0, 0);
         if(bhy_install_sensor_callback(VS_TYPE_GEOMAGNETIC_FIELD, 0, _sensors_callback_mag)){
             printf("Failed to install sensor callback\n");
             return -1;
         }
     }
-    if(config.enable_quat && config.enable_mag){
-        bhy_enable_virtual_sensor(VS_TYPE_ROTATION_VECTOR, 0, config.sample_rate, 0, 0, 0, 0);
-        if(bhy_install_sensor_callback(VS_TYPE_ROTATION_VECTOR, 0, _sensors_callback_quaternion)){
+    // The game rotation vector (gyro + accel, no mag) always feeds quat[] and rpy_from_quat[],
+    // so /imu orientation means the same thing whether or not the magnetometer is on.
+    if(config.enable_quat){
+        bhy_enable_virtual_sensor(VS_TYPE_GAME_ROTATION_VECTOR, 0, config.sample_rate, 0, 0, 0, 0);
+        if(bhy_install_sensor_callback(VS_TYPE_GAME_ROTATION_VECTOR, 0, _sensors_callback_quaternion_no_mag)){
             printf("Failed to install sensor callback\n");
             return -1;
         }
     }
-    else if(config.enable_quat && !config.enable_mag){
-        bhy_enable_virtual_sensor(VS_TYPE_GAME_ROTATION_VECTOR, 0, config.sample_rate, 0, 0, 0, 0);
-        if(bhy_install_sensor_callback(VS_TYPE_GAME_ROTATION_VECTOR, 0, _sensors_callback_quaternion_no_mag)){
+    // With the magnetometer on, the mag-fused rotation vector goes to quat_mag[] as well.
+    if(config.enable_quat && config.enable_mag && config.enable_quat_mag){
+        bhy_enable_virtual_sensor(VS_TYPE_ROTATION_VECTOR, 0, 2 * config.mag_sample_rate, 0, 0, 0, 0);
+        if(bhy_install_sensor_callback(VS_TYPE_ROTATION_VECTOR, 0, _sensors_callback_quaternion)){
             printf("Failed to install sensor callback\n");
             return -1;
         }
@@ -218,15 +223,12 @@ void _bhy_dump_status(void){
  */
 static void _sensors_callback_quaternion(bhy_data_generic_t * sensor_data, bhy_virtual_sensor_t sensor_id)
 {
-    data_ptr->raw_quat[0] = sensor_data->data_quaternion.w;
-    data_ptr->raw_quat[1] = sensor_data->data_quaternion.x;
-    data_ptr->raw_quat[2] = sensor_data->data_quaternion.y;
-    data_ptr->raw_quat[3] = sensor_data->data_quaternion.z;
-    data_ptr->quat_qlty = sensor_data->data_quaternion.estimated_accuracy;
-    data_ptr->quat[0] = (float)data_ptr->raw_quat[0] * data_ptr->quat_to_norm;
-    data_ptr->quat[1] = (float)data_ptr->raw_quat[1] * data_ptr->quat_to_norm;
-    data_ptr->quat[2] = (float)data_ptr->raw_quat[2] * data_ptr->quat_to_norm;
-    data_ptr->quat[3] = (float)data_ptr->raw_quat[3] * data_ptr->quat_to_norm;
+    // VS_TYPE_ROTATION_VECTOR (gyro + accel + mag). Kept apart from quat[], which is the game rotation vector.
+    data_ptr->quat_mag_qlty = sensor_data->data_quaternion.estimated_accuracy;
+    data_ptr->quat_mag[0] = (float)sensor_data->data_quaternion.w * data_ptr->quat_to_norm;
+    data_ptr->quat_mag[1] = (float)sensor_data->data_quaternion.x * data_ptr->quat_to_norm;
+    data_ptr->quat_mag[2] = (float)sensor_data->data_quaternion.y * data_ptr->quat_to_norm;
+    data_ptr->quat_mag[3] = (float)sensor_data->data_quaternion.z * data_ptr->quat_to_norm;
 }
 
 /*!
@@ -312,6 +314,8 @@ static void _sensors_callback_mag(bhy_data_generic_t * sensor_data, bhy_virtual_
     data_ptr->raw_mag[0] = sensor_data->data_vector.x;
     data_ptr->raw_mag[1] = sensor_data->data_vector.y;
     data_ptr->raw_mag[2] = sensor_data->data_vector.z;
+    data_ptr->mag_status = sensor_data->data_vector.status;
+    data_ptr->mag_count++;
     data_ptr->mag[0] = (float)data_ptr->raw_mag[0] * data_ptr->mag_to_uT;
     data_ptr->mag[1] = (float)data_ptr->raw_mag[1] * data_ptr->mag_to_uT;
     data_ptr->mag[2] = (float)data_ptr->raw_mag[2] * data_ptr->mag_to_uT;

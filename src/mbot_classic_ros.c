@@ -202,6 +202,16 @@ static void mbot_publish_state(void) {
     if (tick % 2 == 0) {
         ret = rcl_publish(&encoders_publisher, &encoders_msg, NULL);
         ret = rcl_publish(&tf_publisher, &tf_msg, NULL);
+#if MBOT_PUBLISH_IMU_RV
+        ret = rcl_publish(&imu_rv_publisher, &imu_rv_msg, NULL);   // data at 50 Hz
+#endif
+    }
+
+    // Magnetometer - only when a new sample has arrived (25 Hz), so each sample goes out once
+    static uint32_t last_mag_count = 0;
+    if (local_state.imu_mag_count != last_mag_count) {
+        last_mag_count = local_state.imu_mag_count;
+        ret = rcl_publish(&imu_mag_publisher, &imu_mag_msg, NULL);
     }
 
     // Encoders & Odometry & TF - every 4th tick (25 Hz at 100 Hz timer)
@@ -556,6 +566,10 @@ static int mbot_init_hardware(void){
     // Initialize the IMU 
     mbot_imu_config = mbot_imu_default_config();
     mbot_imu_config.sample_rate = 200;
+    mbot_imu_config.enable_mag = 1;        // BMM150 via the BHI160: /imu_mag
+    mbot_imu_config.enable_quat_mag = MBOT_PUBLISH_IMU_RV;  // mag-fused rotation vector (/imu_rv)
+    mbot_imu_config.mag_sample_rate = 25;  // Hz; the mag-fused rotation vector runs at 2x this
+    mbot_imu_config.enable_rpy = 0;        // the BHI ORIENTATION stream would duplicate /imu_rv
     mbot_imu_init(&mbot_imu_data, mbot_imu_config);
 
     // Initialize ADC
@@ -589,7 +603,11 @@ static void mbot_read_imu(void) {
     }
     for(int i = 0; i < 4; i++) {
         mbot_state.imu_quat[i] = mbot_imu_data.quat[i];
+        mbot_state.imu_quat_mag[i] = mbot_imu_data.quat_mag[i];
     }
+    mbot_state.imu_mag_status = mbot_imu_data.mag_status;
+    mbot_state.imu_mag_count = mbot_imu_data.mag_count;
+    mbot_state.imu_quat_mag_qlty = mbot_imu_data.quat_mag_qlty;
     /* Populate IMU ROS message with acquisition-time stamp */
     int64_t stamp_ns = rmw_uros_epoch_nanos();
 
@@ -608,6 +626,20 @@ static void mbot_read_imu(void) {
     imu_msg.orientation.x = mbot_state.imu_quat[1];
     imu_msg.orientation.y = mbot_state.imu_quat[2];
     imu_msg.orientation.z = mbot_state.imu_quat[3];
+
+    /* Magnetometer (sensor_msgs uses tesla) and mag-fused orientation, same stamp */
+    imu_mag_msg.header.stamp = imu_msg.header.stamp;
+    imu_mag_msg.magnetic_field.x = mbot_state.imu_mag[0] * 1e-6f;
+    imu_mag_msg.magnetic_field.y = mbot_state.imu_mag[1] * 1e-6f;
+    imu_mag_msg.magnetic_field.z = mbot_state.imu_mag[2] * 1e-6f;
+    imu_mag_msg.magnetic_field_covariance[0] = (double)mbot_state.imu_mag_status;
+
+    imu_rv_msg.header.stamp = imu_msg.header.stamp;
+    imu_rv_msg.orientation.w = mbot_state.imu_quat_mag[0];
+    imu_rv_msg.orientation.x = mbot_state.imu_quat_mag[1];
+    imu_rv_msg.orientation.y = mbot_state.imu_quat_mag[2];
+    imu_rv_msg.orientation.z = mbot_state.imu_quat_mag[3];
+    imu_rv_msg.orientation_covariance[0] = (double)mbot_state.imu_quat_mag_qlty;
 }
 
 static void mbot_read_encoders(void) {

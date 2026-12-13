@@ -43,6 +43,10 @@ typedef struct mbot_bhy_data_t{
 	float rpy[3];       ///< Roll(x) pitch(Y) yaw(Z) in radians from Fuser Core
     float rpy_from_quat[3]; ///< Roll(x) pitch(Y) yaw(Z) in radians computed from quaternion (no mag)
     int16_t quat_qlty;  ///< quality estimate from Fuser Core
+    float quat_mag[4];      ///< normalized quaternion (WXYZ) from VS_TYPE_ROTATION_VECTOR (gyro+accel+mag), only if enable_mag
+    int16_t quat_mag_qlty;  ///< raw estimated_accuracy of the mag-fused rotation vector
+    uint8_t mag_status;     ///< BHI160 calibration status of the geomagnetic field vector (0 = unreliable ... 3 = high)
+    uint32_t mag_count;     ///< incremented on every new magnetometer sample (lets the publisher send each sample once)
 	///@}
 
 	/** @name 16 bit raw readings and conversion rates*/
@@ -67,6 +71,8 @@ typedef struct mbot_bhy_config_t{
 	int8_t enable_mag;
 	int8_t enable_rpy;
 	int8_t enable_quat;
+	int8_t mag_sample_rate;  // Hz for the magnetometer (and the mag-fused rotation vector at 2x), only if enable_mag
+	int8_t enable_quat_mag;  // also run the BHI mag-fused rotation vector (more IRQ work: adds loop jitter)
 } mbot_bhy_config_t;
 
 typedef struct bhy_calib_param_t

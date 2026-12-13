@@ -5,6 +5,10 @@
 #ifndef MBOT_CLASSIC_ROS_H
 #define MBOT_CLASSIC_ROS_H
 
+// 1 = also run the BHI160 mag-fused rotation vector and publish it on /imu_rv.
+// Off by default: on 2026-12-12 it tripled control-loop jitter (IMU IRQ work) and cost publish rate.
+#define MBOT_PUBLISH_IMU_RV 0
+
 #include <stdio.h>
 #include <rcl/rcl.h>
 #include <rclc/rclc.h>
@@ -49,7 +53,11 @@ typedef struct {
     float imu_gyro[3];  // x, y, z
     float imu_accel[3]; // x, y, z
     float imu_quat[4];  // w, x, y, z
-    float imu_mag[3];   // Magnetometer data
+    float imu_mag[3];   // Magnetometer data (uT)
+    uint8_t imu_mag_status;     // BHI160 mag calibration status 0..3
+    float imu_quat_mag[4];      // w, x, y, z: mag-fused rotation vector
+    int16_t imu_quat_mag_qlty;  // raw BHI160 accuracy of imu_quat_mag
+    uint32_t imu_mag_count;     // new-sample counter, so /imu_mag sends each sample once
     float imu_rpy[3];   // Roll, pitch, yaw
     // Analog inputs
     float analog_in[4]; // 4 ADC channels

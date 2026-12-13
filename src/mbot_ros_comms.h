@@ -5,6 +5,7 @@
 #include <rclc/rclc.h>
 #include <rclc/executor.h>
 #include <sensor_msgs/msg/imu.h>
+#include <sensor_msgs/msg/magnetic_field.h>
 #include <geometry_msgs/msg/twist.h>
 #include <nav_msgs/msg/odometry.h>
 #include <geometry_msgs/msg/transform_stamped.h>
@@ -26,6 +27,8 @@ extern rcl_publisher_t motor_vel_publisher;
 extern rcl_publisher_t tf_publisher;
 extern rcl_publisher_t encoders_publisher;
 extern rcl_publisher_t battery_publisher;
+extern rcl_publisher_t imu_mag_publisher;
+extern rcl_publisher_t imu_rv_publisher;
 
 // Published Messages
 extern sensor_msgs__msg__Imu imu_msg;
@@ -35,6 +38,8 @@ extern mbot_interfaces__msg__MotorVelocity motor_vel_msg;
 extern tf2_msgs__msg__TFMessage tf_msg;
 extern mbot_interfaces__msg__Encoders encoders_msg;
 extern mbot_interfaces__msg__BatteryADC battery_msg;
+extern sensor_msgs__msg__MagneticField imu_mag_msg;  // magnetic_field_covariance[0] = BHI160 mag status 0..3
+extern sensor_msgs__msg__Imu imu_rv_msg;           // orientation = mag-fused rotation vector; orientation_covariance[0] = raw BHI accuracy
 
 // Subscribers
 extern rcl_subscription_t cmd_vel_subscriber;
