@@ -12,11 +12,13 @@ rcl_publisher_t motor_vel_publisher;
 rcl_publisher_t tf_publisher;
 rcl_publisher_t encoders_publisher;
 rcl_publisher_t battery_publisher;
+rcl_publisher_t motor_pwm_publisher;
 
 sensor_msgs__msg__Imu imu_msg;
 nav_msgs__msg__Odometry odom_msg;
 nav_msgs__msg__Odometry gyrodom_msg;
 mbot_interfaces__msg__MotorVelocity motor_vel_msg;
+mbot_interfaces__msg__MotorPWM motor_pwm_msg;
 tf2_msgs__msg__TFMessage tf_msg;
 mbot_interfaces__msg__Encoders encoders_msg;
 mbot_interfaces__msg__BatteryADC battery_msg;
@@ -96,6 +98,7 @@ int mbot_ros_comms_init_messages(rcl_allocator_t* allocator) {
     // Zero all message structs for safe initialization
     memset(&cmd_vel_msg_buffer, 0, sizeof(cmd_vel_msg_buffer));
     memset(&motor_vel_msg, 0, sizeof(motor_vel_msg));
+    memset(&motor_pwm_msg, 0, sizeof(motor_pwm_msg));
     memset(&motor_vel_cmd_msg_buffer, 0, sizeof(motor_vel_cmd_msg_buffer)); // subscriber buffer
     memset(&motor_pwm_cmd_msg_buffer, 0, sizeof(motor_pwm_cmd_msg_buffer)); // subscriber buffer
     memset(&encoders_msg, 0, sizeof(encoders_msg));
@@ -153,6 +156,16 @@ int mbot_ros_comms_init_publishers(rcl_node_t *node) {
         ROSIDL_GET_MSG_TYPE_SUPPORT(mbot_interfaces, msg, BatteryADC),
         "battery_adc");
     if (ret != RCL_RET_OK) { printf("[FATAL] Failed to init battery_publisher: %d\n", ret); fflush(stdout); return MBOT_ERROR; }
+
+#if MBOT_PUBLISH_MOTOR_PWM
+    // Applied motor duty (after feedforward + PID + low-pass), raw driver sign: [-1, 1].
+    ret = rclc_publisher_init_best_effort(
+        &motor_pwm_publisher,
+        node,
+        ROSIDL_GET_MSG_TYPE_SUPPORT(mbot_interfaces, msg, MotorPWM),
+        "motor_pwm");
+    if (ret != RCL_RET_OK) { printf("[FATAL] Failed to init motor_pwm_publisher: %d\n", ret); fflush(stdout); return MBOT_ERROR; }
+#endif
     
     return MBOT_OK;
 }

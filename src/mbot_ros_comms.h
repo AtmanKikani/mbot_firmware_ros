@@ -26,12 +26,14 @@ extern rcl_publisher_t motor_vel_publisher;
 extern rcl_publisher_t tf_publisher;
 extern rcl_publisher_t encoders_publisher;
 extern rcl_publisher_t battery_publisher;
+extern rcl_publisher_t motor_pwm_publisher;
 
 // Published Messages
 extern sensor_msgs__msg__Imu imu_msg;
 extern nav_msgs__msg__Odometry odom_msg;
 extern nav_msgs__msg__Odometry gyrodom_msg;
 extern mbot_interfaces__msg__MotorVelocity motor_vel_msg;
+extern mbot_interfaces__msg__MotorPWM motor_pwm_msg;
 extern tf2_msgs__msg__TFMessage tf_msg;
 extern mbot_interfaces__msg__Encoders encoders_msg;
 extern mbot_interfaces__msg__BatteryADC battery_msg;

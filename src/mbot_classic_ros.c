@@ -202,6 +202,12 @@ static void mbot_publish_state(void) {
     if (tick % 2 == 0) {
         ret = rcl_publish(&encoders_publisher, &encoders_msg, NULL);
         ret = rcl_publish(&tf_publisher, &tf_msg, NULL);
+#if MBOT_PUBLISH_MOTOR_PWM
+        motor_pwm_msg.pwm[MOT_L] = local_state.motor_pwm[MOT_L];
+        motor_pwm_msg.pwm[MOT_R] = local_state.motor_pwm[MOT_R];
+        motor_pwm_msg.pwm[MOT_UNUSED] = 0.0f;
+        ret = rcl_publish(&motor_pwm_publisher, &motor_pwm_msg, NULL);
+#endif
     }
 
     // Encoders & Odometry & TF - every 4th tick (25 Hz at 100 Hz timer)

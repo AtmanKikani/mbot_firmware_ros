@@ -34,9 +34,10 @@ this repo; **datasheet** = not verified on our board.
 - **In velocity mode the robot stops through the PID.** When the target falls faster than the
   wheel, `pwm_ff` drops at once, the PID error goes negative, and the output can reach -1, which is
   full reverse (plugging).
-  - So the hardest stops come from a **velocity step to 0 with no deceleration ramp** (the
-    Checkpoint 1 controller limited acceleration only when speeding up).
-  - This, not "0 PWM", is the most likely cause of the earlier tip-overs (inferred, not measured
+  - So the hardest stops come from a **velocity step to 0 with no deceleration ramp.**
+    - In Checkpoint 1, unlimited braking from 0.8 m/s tipped the robot over.
+    - The RTR controller has slewed braking ever since (`max_lin_decel`, default 0.6 m/s^2).
+  - This, not "0 PWM", is the most likely mechanism of that tip-over (inferred, not measured
     separately).
   - The PWM low-pass softens it somewhat.
 
@@ -128,4 +129,5 @@ Data is in `~/mbot_ros_labs/Competition/imu_cal/`, firmware `mbot_classic_ros_ma
 2. **Top speed against battery voltage**, per wheel.
 3. **Deceleration:** 3 m/s^2 from 0.6 m/s is done (no slip). Still to do: a velocity step to 0 (full
    reverse PWM), and braking from the top speed on a full battery.
-4. **Log PWM** (`mbot_state.motor_pwm`), so saturation can be seen directly.
+4. **PWM logging:** `/motor_pwm` (applied duty, every 2nd publish tick) was added on 2026-12-13, uncommitted on
+   `atman`; image `~/fw_backup/mbot_classic_ros_pwm_20261213.uf2`. Saturation then shows directly as |pwm| = 1.

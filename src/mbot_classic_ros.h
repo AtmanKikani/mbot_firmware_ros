@@ -16,6 +16,12 @@
 #define ENTER_CRITICAL() uint32_t __irq = save_and_disable_interrupts()
 #define EXIT_CRITICAL() restore_interrupts(__irq)
 
+// Publish the applied motor duty on /motor_pwm (mbot_interfaces/MotorPWM, every 2nd publish tick).
+// Costs about 0.5 of the ~3.5 messages per tick the micro-ROS link carries; set 0 to free that bandwidth.
+#ifndef MBOT_PUBLISH_MOTOR_PWM
+#define MBOT_PUBLISH_MOTOR_PWM 1
+#endif
+
 // Drive mode definitions
 enum drive_modes
 {
