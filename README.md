@@ -2,6 +2,9 @@
 
 Motor model, saturation and braking behaviour, measured limits: see [MOTOR_MODEL.md](MOTOR_MODEL.md).
 
+**Setting up a new or modified robot** (per-robot constants: gyro scale, radii, wheel top speeds; one
+command, about 10 minutes, no tape): see [characterisation_strategy.md](characterisation_strategy.md).
+
 
 # MBot Firmware (ROS2 Jazzy)
 - Hardware: Pico 2040 + Pi5

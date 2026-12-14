@@ -5,10 +5,20 @@
 #define GEAR_RATIO              78.0
 #define ENCODER_RES             48.0  // Default encoder resolution.
 
-// MBot Classic Parameters
+// Per-robot profile (set by CMake from the hostname; see characterisation_strategy.md).
+// It may define DIFF_WHEEL_RADIUS, DIFF_BASE_RADIUS and the MBOT_HF_* / MBOT_DESAT_* constants.
+#ifdef MBOT_ROBOT_PROFILE
+#include MBOT_ROBOT_PROFILE
+#endif
+
+// MBot Classic Parameters (defaults: robot mbot-AM-team5, calibrated 2026-11-10)
 #define DIFF_WHEEL_DIAMETER          0.0837
+#ifndef DIFF_WHEEL_RADIUS
 #define DIFF_WHEEL_RADIUS            0.04172  // calibrated 2026-11-10, was 0.04183
+#endif
+#ifndef DIFF_BASE_RADIUS
 #define DIFF_BASE_RADIUS             0.08695  // calibrated 2026-11-10, was 0.085
+#endif
 #define MOT_R                        1   // Right motor slot
 #define MOT_L                        0   // Left motor slot
 #define MOT_UNUSED                   2   // Unused motor slot

@@ -36,6 +36,21 @@ set(COMMON_LIBS
 )
 
 #=============================================================================
+# Per-robot profile (measured constants), see characterisation_strategy.md
+#=============================================================================
+# include/config/robots/<MBOT_ROBOT>.h, MBOT_ROBOT defaulting to this machine's hostname (each
+# robot's Pi builds its own firmware). Written by tools/characterisation/robot_characterise.py.
+cmake_host_system_information(RESULT MBOT_HOSTNAME QUERY HOSTNAME)
+set(MBOT_ROBOT "${MBOT_HOSTNAME}" CACHE STRING "Robot profile name in include/config/robots/")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/config/robots/${MBOT_ROBOT}.h")
+    add_compile_definitions(MBOT_ROBOT_PROFILE="config/robots/${MBOT_ROBOT}.h")
+    message(STATUS "MBot robot profile: include/config/robots/${MBOT_ROBOT}.h")
+else()
+    message(WARNING "No robot profile include/config/robots/${MBOT_ROBOT}.h: using the defaults "
+                    "(measured on another robot). Run tools/characterisation/robot_characterise.py.")
+endif()
+
+#=============================================================================
 # Main MBot Classic ROS Executable
 #=============================================================================
 option(MBOT_DEBUG_PID "Publish left wheel PID output in /motor_vel velocity[2]" OFF)

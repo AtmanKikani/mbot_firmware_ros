@@ -3,6 +3,17 @@
 
 #define HF_PI 3.14159265358979323846f
 
+/* Per-robot constants (include/config/robots/<robot>.h); defaults measured on mbot-AM-team5. */
+#ifdef MBOT_ROBOT_PROFILE
+#include MBOT_ROBOT_PROFILE
+#endif
+#ifndef MBOT_HF_SCALE_CCW
+#define MBOT_HF_SCALE_CCW 1.00409f
+#endif
+#ifndef MBOT_HF_SCALE_CW
+#define MBOT_HF_SCALE_CW 1.00259f
+#endif
+
 static float wrap_pi(float a) {
     while (a > HF_PI)   a -= 2.0f * HF_PI;
     while (a <= -HF_PI) a += 2.0f * HF_PI;
@@ -13,8 +24,8 @@ heading_filter_config_t heading_filter_default_config(void) {
     heading_filter_config_t c;
     /* Firmware-integrated gyro (/gyrodom), bias-corrected, 6 poster spins of 3 turns, 2026-12-13.
        The gyro under-reads, so scale > 1. Residual after scale 0.31 deg/turn. */
-    c.scale_ccw = 1.00409f;
-    c.scale_cw  = 1.00259f;
+    c.scale_ccw = MBOT_HF_SCALE_CCW;
+    c.scale_cw  = MBOT_HF_SCALE_CW;
     c.arw = 2.59e-4f;                       /* Allan deviation at 1 s, static 5 min */
     /* The bias moved -0.11 to -0.59 mrad/s between trials minutes apart: allow ~0.3 mrad/s per
        minute (much faster than the Allan bias instability suggests) so each stop re-learns it. */
