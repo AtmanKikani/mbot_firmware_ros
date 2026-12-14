@@ -238,6 +238,7 @@ void reset_odometry_callback(const void * req, void * res) {
     mbot_state.gyrodom_x = 0.0f;
     mbot_state.gyrodom_y = 0.0f;
     mbot_state.gyrodom_theta = 0.0f;
+    heading_filter_set_heading(&mbot_heading_filter, 0.0f);   // keeps the learnt gyro bias
     EXIT_CRITICAL();
 
     // Set response

@@ -10,6 +10,8 @@ this repo; **datasheet** = not verified on our board.
 ```
 /cmd_vel (vx, wz)
   -> wheel targets  wL = (vx - B*wz)/r,  wR = (-vx - B*wz)/r      r = 0.04172 m, B = 0.08695 m
+  -> desaturation:  if either target is above that wheel's top speed, BOTH are scaled by one
+                    factor k <= 1 (src/wheel_desat.c, since 2026-12-13; see section 3)
   -> feedforward:   pwm_ff = slope * w + intercept   (separate slope/intercept per wheel and per
                     direction, from the calibration program, stored in flash; 0 when w == 0)
   -> + wheel_pid    (per wheel, output clamped to +-1, conditional-integration anti-windup)
@@ -19,7 +21,9 @@ this repo; **datasheet** = not verified on our board.
 ```
 
 - The control loop runs at 100 Hz. If no command arrives for 1 s, PWM = 0 and the PIDs are reset.
-- **There's no shared saturation handling.** Each wheel saturates on its own (see section 3).
+- **Shared saturation handling (added 2026-12-13, not yet run on the robot):** `wheel_desat` scales
+  both wheel targets together, so the curvature is kept (see section 3). Before that each wheel
+  saturated on its own. The factor k is published in `/motor_vel` `velocity[2]`.
 - **The 0.20 s PWM low-pass acts as actuator lag** on top of the motor's own time constant. Any
   model-based controller (NMPC) must model it, or it should be shortened or removed.
 
@@ -59,6 +63,27 @@ Data is in `~/mbot_ros_labs/Competition/imu_cal/`, firmware `mbot_classic_ros_ma
   - Never command a wheel speed above what the weaker wheel can reach at the current voltage.
   - Or desaturate in firmware: when either wheel target needs |pwm| > 1, scale **both** wheel
     targets by the same factor, which keeps the curvature vx/wz and only slows the robot.
+  - **Implemented 2026-12-13** (`src/wheel_desat.c`, host test `tests/host/test_wheel_desat.c`).
+    - Top-speed model: w_max(V) = w_ref * (V - v_stall) / (v_ref - v_stall) * 0.95.
+    - w_ref is the plateau measured in the saturation runs: L +15.63, R -14.84 rad/s forward
+      (0.652 / 0.619 m/s).
+    - v_ref = 9.45 V is the **loaded** voltage during those runs (9.8 V at rest sagged to
+      9.27-9.56 V). The firmware uses the live battery reading, low-passed with a 0.5 s time constant.
+    - **Unverified:** v_stall = 1.0 V is a guess, and the backward top speed is assumed equal to
+      forward. The high-speed characterisation should measure both.
+    - Below 6 V (USB power only) the reading is ignored and v_ref is used.
+    - Example: commanding 0.8 m/s straight at 9.45 V gives k = 0.735, i.e. 0.588 m/s, still straight.
+  - **Verified on the robot 2026-12-13 20:03** (`fw_drive_check.py`, 0.8 m/s commanded, 2 m, battery
+    9.72-9.94 V under load; data `~/mbot_ros_labs/Competition/fw_checks/20261213_200324_v0.8_d2`):
+    - k = 0.764, against 0.766 predicted for 9.8 V, so the voltage scaling holds at a second voltage;
+    - wheels **L 0.602 / R 0.602 m/s** while limited, with a median wheel yaw rate of 0.00 deg/s;
+    - odometry after 2 m: heading -0.66 deg, lateral -1.6 cm (before: -28 to -45 deg and 70-90 cm);
+    - **margin:** the right wheel needed duty 0.95 (max 0.97) at steady speed, the left 0.91. While
+      accelerating at 1 m/s^2, the right wheel briefly asked for 1.056, i.e. it saturated for about 5
+      samples. Race mode should reduce acceleration near the top speed, or use margin 0.92;
+    - `/motor_pwm` is the low-passed FF+PID sum **before** the driver clamps it, so values above 1 mean
+      saturation;
+    - 1 m/s^2 ramped stop: 1.4 cm past the target, as before.
   - Without that, any feedback controller loses heading authority exactly when it's going fastest.
 
 ### Unsaturated straight driving (2026-12-13, about 9.9 V)
@@ -119,7 +144,7 @@ Data is in `~/mbot_ros_labs/Competition/imu_cal/`, firmware `mbot_classic_ros_ma
   - A model with a first-order lag per wheel is the minimum for NMPC.
 - **Brake and accelerate within verified limits:** braking at 3 m/s^2 from 0.6 m/s is verified slip-free.
   Plan the stop ahead to allow for latency.
-- **Speed limit for accuracy runs: at most about 0.5 m/s** until desaturation is in the firmware.
+- **Speed limit for accuracy runs: at most about 0.5 m/s** until desaturation is verified on the robot.
 
 ## 6. Characterisation still to do
 
@@ -130,4 +155,7 @@ Data is in `~/mbot_ros_labs/Competition/imu_cal/`, firmware `mbot_classic_ros_ma
 3. **Deceleration:** 3 m/s^2 from 0.6 m/s is done (no slip). Still to do: a velocity step to 0 (full
    reverse PWM), and braking from the top speed on a full battery.
 4. **PWM logging:** `/motor_pwm` (applied duty, every 2nd publish tick) was added on 2026-12-13, uncommitted on
-   `atman`; image `~/fw_backup/mbot_classic_ros_pwm_20261213.uf2`. Saturation then shows directly as |pwm| = 1.
+   `atman`. Saturation then shows directly as |pwm| = 1.
+   - **Don't flash `~/fw_backup/mbot_classic_ros_pwm_20261213.uf2`.** Its publisher init passed `&node`
+     (an `rcl_node_t**`) instead of `node`, which would most likely fail micro-ROS init and halt.
+     The compiler warned about it. Fixed 2026-12-13 and included in `mbot_classic_ros_hf_desat_20261213.uf2`.

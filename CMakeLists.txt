@@ -53,6 +53,10 @@ add_executable(mbot_classic_ros
     src/mbot_controller.h
     src/wheel_pid.c
     src/wheel_pid.h
+    src/heading_filter.c
+    src/heading_filter.h
+    src/wheel_desat.c
+    src/wheel_desat.h
 )
 
 target_link_libraries(mbot_classic_ros

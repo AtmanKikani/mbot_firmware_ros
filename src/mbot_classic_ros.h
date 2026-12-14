@@ -11,6 +11,7 @@
 #include <mbot/defs/mbot_params.h>
 #include "config/mbot_classic_config.h"
 #include <hardware/sync.h>
+#include "heading_filter.h"
 
 // Critical section macros
 #define ENTER_CRITICAL() uint32_t __irq = save_and_disable_interrupts()
@@ -20,6 +21,17 @@
 // Costs about 0.5 of the ~3.5 messages per tick the micro-ROS link carries; set 0 to free that bandwidth.
 #ifndef MBOT_PUBLISH_MOTOR_PWM
 #define MBOT_PUBLISH_MOTOR_PWM 1
+#endif
+
+// /odom heading source. 1: heading filter (gyro, per-direction scale, bias re-learnt at every stop;
+// src/heading_filter.c). 0: wheel-only heading (the behaviour before 2026-12-13).
+#ifndef MBOT_ODOM_FUSED_HEADING
+#define MBOT_ODOM_FUSED_HEADING 1
+#endif
+
+// Scale both wheel targets together when one would exceed its top speed (src/wheel_desat.c).
+#ifndef MBOT_WHEEL_DESAT
+#define MBOT_WHEEL_DESAT 1
 #endif
 
 // Drive mode definitions
@@ -57,6 +69,11 @@ typedef struct {
     float imu_quat[4];  // w, x, y, z
     float imu_mag[3];   // Magnetometer data
     float imu_rpy[3];   // Roll, pitch, yaw
+    // Heading filter and drive limits (for /odom and diagnostics)
+    float heading_rate;      // fused yaw rate, rad/s
+    float gyro_bias;         // estimated gyro z bias, rad/s
+    float desat_scale;       // factor applied to both wheel targets, 1 = not limited
+    float vbatt_filt;        // low-passed battery voltage, V
     // Analog inputs
     float analog_in[4]; // 4 ADC channels
     // Encoder data
@@ -81,6 +98,7 @@ typedef struct {
 // Extern declarations for global state variables defined in mbot_classic_ros.c
 extern mbot_state_t mbot_state;
 extern mbot_cmd_t mbot_cmd;
+extern heading_filter_t mbot_heading_filter;   // updated in the control loop interrupt
 
 /**
  * @brief Initialize microROS communication

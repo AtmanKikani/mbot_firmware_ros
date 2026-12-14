@@ -27,6 +27,8 @@
 #include "mbot_ros_comms.h"
 #include "mbot_print.h"
 #include "mbot_controller.h"
+#include "heading_filter.h"
+#include "wheel_desat.h"
 
 // comms
 #include <comms/pico_uart_transports.h>
@@ -46,6 +48,9 @@ mbot_cmd_t mbot_cmd = {0};
 mbot_params_t params;
 mbot_bhy_config_t mbot_imu_config;
 mbot_bhy_data_t mbot_imu_data;
+heading_filter_t mbot_heading_filter;
+static wheel_desat_config_t wheel_desat_cfg;
+#define VBATT_LPF_TAU_S 0.5f   // battery reading low-pass for the wheel top-speed model
 static bool enable_pwm_lpf = true;
 rc_filter_t mbot_left_pwm_lpf;
 rc_filter_t mbot_right_pwm_lpf;
@@ -194,7 +199,8 @@ static void mbot_publish_state(void) {
 #ifdef MBOT_DEBUG_PID
     motor_vel_msg.velocity[MOT_UNUSED] = local_state.debug_pid_left;
 #else
-    motor_vel_msg.velocity[MOT_UNUSED] = 0.0f;
+    // Spare slot: wheel-target scale from the desaturation (1 = not limited)
+    motor_vel_msg.velocity[MOT_UNUSED] = local_state.desat_scale;
 #endif
     ret = rcl_publish(&motor_vel_publisher, &motor_vel_msg, NULL);
 
@@ -237,15 +243,33 @@ static bool mbot_loop(repeating_timer_t *rt) {
             &mbot_state.vy,
             &mbot_state.wz
         );
+        float loop_dt = mbot_state.encoder_delta_t * 1e-6f;  // measured dt, matches the dt used for wheel_vel
+        // Battery voltage, low-passed, for the wheel top-speed model
+        float vb = mbot_state.analog_in[3];
+        if (mbot_state.vbatt_filt <= 0.0f) mbot_state.vbatt_filt = vb;
+        mbot_state.vbatt_filt += (loop_dt / (VBATT_LPF_TAU_S + loop_dt)) * (vb - mbot_state.vbatt_filt);
+        // Heading filter: gyro heading, bias re-learnt whenever both wheels are still
+        int wheels_still = (mbot_state.encoder_delta_ticks[MOT_L] == 0) && (mbot_state.encoder_delta_ticks[MOT_R] == 0);
+        float theta_prev = mbot_heading_filter.theta;
+        heading_filter_step(&mbot_heading_filter, mbot_state.imu_gyro[2], loop_dt, wheels_still);
+        mbot_state.heading_rate = mbot_heading_filter.rate;
+        mbot_state.gyro_bias = mbot_heading_filter.bias;
+#if MBOT_ODOM_FUSED_HEADING
+        // Position from wheel distance along the filtered heading
+        mbot_calculate_odometry_with_heading(mbot_state.vx, loop_dt, theta_prev, mbot_heading_filter.theta,
+                                             &mbot_state.odom_x, &mbot_state.odom_y);
+        mbot_state.odom_theta = mbot_heading_filter.theta;
+#else
         mbot_calculate_odometry(
             mbot_state.vx,
             mbot_state.vy,
             mbot_state.wz,
-            mbot_state.encoder_delta_t * 1e-6f,  // measured dt, matches the dt used for wheel_vel
+            loop_dt,
             &mbot_state.odom_x,
             &mbot_state.odom_y,
             &mbot_state.odom_theta
         );
+#endif
         // Gyrodometry runs in parallel on its own state so /gyrodom and /odom can be compared
         mbot_calculate_gyrodometry(
             mbot_state.vx,
@@ -276,7 +300,11 @@ static bool mbot_loop(repeating_timer_t *rt) {
 
         odom_msg.twist.twist.linear.x  = mbot_state.vx;
         odom_msg.twist.twist.linear.y  = mbot_state.vy;
+#if MBOT_ODOM_FUSED_HEADING
+        odom_msg.twist.twist.angular.z = mbot_state.heading_rate;
+#else
         odom_msg.twist.twist.angular.z = mbot_state.wz;
+#endif
 
         /* Gyrodometry message */
         gyrodom_msg.header.stamp = odom_msg.header.stamp;
@@ -290,6 +318,7 @@ static bool mbot_loop(repeating_timer_t *rt) {
         gyrodom_msg.twist.twist.linear.x  = mbot_state.vx;
         gyrodom_msg.twist.twist.linear.y  = mbot_state.vy;
         gyrodom_msg.twist.twist.angular.z = mbot_state.imu_gyro[2];
+        gyrodom_msg.twist.twist.linear.z  = mbot_state.gyro_bias;   // diagnostic: heading-filter gyro bias, rad/s
 
         /* TF message (odom -> base_footprint) */
         tf_msg.transforms.data[0].header.stamp.sec     = odom_msg.header.stamp.sec;
@@ -315,6 +344,7 @@ static bool mbot_loop(repeating_timer_t *rt) {
     bool cmd_fresh = (time_us_64() - local_cmd.timestamp_us) < MBOT_TIMEOUT_US;
     float pwm_left = 0.0f, pwm_right = 0.0f;
     float pid_pwm_left = 0.0f, pid_pwm_right = 0.0f;
+    float desat_k = 1.0f;
 #ifdef MBOT_DEBUG_PID
     float debug_pid_left = 0.0f;   // stays 0 whenever the PID is not run
 #endif
@@ -338,16 +368,23 @@ static bool mbot_loop(repeating_timer_t *rt) {
                 break;
                 }
             case MODE_MOTOR_VEL:{
+                float target_vel_left = local_cmd.wheel_vel[MOT_L];
+                float target_vel_right = local_cmd.wheel_vel[MOT_R];
+#if MBOT_WHEEL_DESAT
+                desat_k = wheel_desat_scale(&wheel_desat_cfg, target_vel_left, target_vel_right, local_state.vbatt_filt);
+                target_vel_left *= desat_k;
+                target_vel_right *= desat_k;
+#endif
                 // Feedforward PWM
-                float vel_left_comp = local_cmd.wheel_vel[MOT_L] * params.motor_polarity[MOT_L];
-                float vel_right_comp = local_cmd.wheel_vel[MOT_R] * params.motor_polarity[MOT_R];
+                float vel_left_comp = target_vel_left * params.motor_polarity[MOT_L];
+                float vel_right_comp = target_vel_right * params.motor_polarity[MOT_R];
                 float ff_pwm_left = calibrated_pwm_from_vel_cmd(vel_left_comp, MOT_L);
                 float ff_pwm_right = calibrated_pwm_from_vel_cmd(vel_right_comp, MOT_R);
     
                 // PID PWM
                 float left_correction = 0.0f, right_correction = 0.0f;
                 mbot_motor_vel_controller(
-                    local_cmd.wheel_vel[MOT_L], local_cmd.wheel_vel[MOT_R],
+                    target_vel_left, target_vel_right,
                     local_state.wheel_vel[MOT_L], local_state.wheel_vel[MOT_R],
                     &left_correction, &right_correction
                 );
@@ -375,6 +412,12 @@ static bool mbot_loop(repeating_timer_t *rt) {
             case MODE_MBOT_VEL: {
                 float target_vel_left = (local_cmd.vx - DIFF_BASE_RADIUS * local_cmd.wz) / DIFF_WHEEL_RADIUS;
                 float target_vel_right = (-local_cmd.vx - DIFF_BASE_RADIUS * local_cmd.wz) / DIFF_WHEEL_RADIUS;
+#if MBOT_WHEEL_DESAT
+                // Both wheels scaled together: keeps the curvature, only slows the robot
+                desat_k = wheel_desat_scale(&wheel_desat_cfg, target_vel_left, target_vel_right, local_state.vbatt_filt);
+                target_vel_left *= desat_k;
+                target_vel_right *= desat_k;
+#endif
 
                 // Feedforward PWM
                 float vel_left_comp = params.motor_polarity[MOT_L] * target_vel_left;
@@ -435,6 +478,7 @@ static bool mbot_loop(repeating_timer_t *rt) {
         ENTER_CRITICAL();
         mbot_state.motor_pwm[MOT_L] = pwm_left;
         mbot_state.motor_pwm[MOT_R] = pwm_right;
+        mbot_state.desat_scale = desat_k;
 #ifdef MBOT_DEBUG_PID
         mbot_state.debug_pid_left = debug_pid_left;
 #endif
@@ -476,6 +520,15 @@ int main() {
     mbot_read_fram(0, sizeof(params), (uint8_t*)&params);
     mbot_read_pid_gains(&params);
     mbot_controller_init();
+
+    heading_filter_config_t hf_cfg = heading_filter_default_config();
+    heading_filter_init(&mbot_heading_filter, &hf_cfg);
+    wheel_desat_cfg = wheel_desat_default_config();
+    mbot_state.desat_scale = 1.0f;
+    printf("Heading filter: scale CCW %.5f CW %.5f; odom heading %s. Wheel desat %s (L %.2f R %.2f rad/s at %.2f V)\n",
+           hf_cfg.scale_ccw, hf_cfg.scale_cw, MBOT_ODOM_FUSED_HEADING ? "fused" : "wheels",
+           MBOT_WHEEL_DESAT ? "on" : "off", wheel_desat_cfg.w_ref_pos[MOT_L], wheel_desat_cfg.w_ref_neg[MOT_R],
+           wheel_desat_cfg.v_ref);
 
     printf("\nCalibration Parameters:\n");
     print_mbot_params(&params);
